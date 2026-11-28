@@ -1,0 +1,151 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Trailer stage</title>
+<link rel="stylesheet" id="theme-css">
+<style>
+html,body{margin:0;width:1920px;height:1080px;overflow:hidden}
+#stage{position:relative;width:1280px;height:720px;overflow:hidden;transform:scale(1.5);transform-origin:0 0}
+#screen{position:absolute;left:36px;top:104px;width:960px;height:540px;overflow:hidden}
+#screen iframe{position:absolute;left:0;top:0;width:960px;height:540px;border:0;transform:none;transform-origin:0 0;background:transparent}
+#top{position:absolute;left:36px;top:18px;width:1208px;height:78px}
+#top .lab,#top .big{position:absolute;left:0;white-space:nowrap}
+#side{position:absolute;left:1020px;top:104px;width:224px;height:540px;box-sizing:border-box}
+#bar{position:absolute;left:36px;top:660px;width:1208px;height:44px}
+#toasts{position:absolute;left:0;top:0;width:1280px;height:720px;pointer-events:none}
+#fx{position:absolute;left:0;top:0;width:1280px;height:720px;pointer-events:none;overflow:hidden}
+#card{position:absolute;inset:0;z-index:50}
+#cursor{position:absolute;left:0;top:0;width:26px;height:26px;z-index:90;pointer-events:none;transform-origin:3px 2px;will-change:transform}
+.ripple{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;z-index:89;pointer-events:none;animation:rip .55s ease-out forwards}
+@keyframes rip{from{transform:scale(.4);opacity:.9}to{transform:scale(4.4);opacity:0}}
+.float{position:absolute;z-index:88;pointer-events:none;white-space:nowrap;animation:floatup 1.3s ease-out forwards}
+@keyframes floatup{0%{transform:translateY(8px) scale(.7);opacity:0}15%{transform:translateY(0) scale(1.1);opacity:1}100%{transform:translateY(-46px) scale(1);opacity:0}}
+.hide{opacity:0}
+</style></head>
+<body><div id="stage">
+  <div id="bg"></div>
+  <div id="top"></div>
+  <div id="screen"><iframe id="game" src="about:blank"></iframe></div>
+  <div id="side"></div>
+  <div id="bar"></div>
+  <div id="toasts"></div>
+  <div id="fx"></div>
+  <div id="card"></div>
+  <svg id="cursor" viewBox="0 0 26 26"></svg>
+  <div id="sync" style="position:absolute;left:0;top:0;width:12px;height:12px;z-index:200"></div>
+</div>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const W = { t0: 0, events: [], scale: 1, sx: 36, sy: 104 };
+window.__events = W.events;
+window.ev = (...a) => ev(...a);
+const now = () => (performance.now() - W.t0) / 1000;
+const until = t => new Promise(r => { const f = () => (now() >= t ? r() : setTimeout(f, 4)); f(); });
+var ev = (type, extra = {}) => W.events.push({ t: +now().toFixed(3), type, ...extra });
+const gdoc = () => $('#game').contentDocument;
+
+/* ---------- cursor ---------- */
+const cur = { x: 640, y: 420 };
+function placeCursor(x, y) { cur.x = x; cur.y = y; $('#cursor').style.transform = `translate(${x - 3}px,${y - 2}px)`; }
+async function glide(x, y, ms = 420) {
+  const x0 = cur.x, y0 = cur.y, t0 = performance.now();
+  // slight arc, ease in-out
+  const mx = (x0 + x) / 2 + (y - y0) * .12, my = (y0 + y) / 2 - Math.abs(x - x0) * .06;
+  while (true) {
+    let k = Math.min(1, (performance.now() - t0) / ms); const e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+    const bx = (1 - e) * (1 - e) * x0 + 2 * (1 - e) * e * mx + e * e * x, by = (1 - e) * (1 - e) * y0 + 2 * (1 - e) * e * my + e * e * y;
+    placeCursor(bx, by); if (k >= 1) break; await sleep(8);
+  }
+}
+function ripple(x, y) {
+  const r = document.createElement('div'); r.className = 'ripple'; r.style.left = x + 'px'; r.style.top = y + 'px';
+  r.style.border = '3px solid ' + T.accent; $('#stage').appendChild(r); setTimeout(() => r.remove(), 700);
+  $('#cursor').animate([{ transform: $('#cursor').style.transform + ' scale(1)' }, { transform: $('#cursor').style.transform + ' scale(.8)' }, { transform: $('#cursor').style.transform + ' scale(1)' }], { duration: 180 });
+}
+
+/* ---------- finding things in the game ---------- */
+function gameLinks() {
+  const d = gdoc(); if (!d) return [];
+  return [...d.querySelectorAll('tw-passage tw-link, tw-passage .enchantment-link, tw-dialog tw-link, tw-dialog button')]
+    .filter(e => !/⌂ Home|◀ Back/.test(e.textContent) && e.offsetParent !== null);
+}
+async function findTarget(sel, wait = 1500) {
+  const t0 = performance.now();
+  while (performance.now() - t0 < wait) {
+    let el = null;
+    if (sel.startsWith('$')) el = gdoc()?.querySelector(sel.slice(1));
+    else el = gameLinks().find(e => e.textContent.trim().replace(/\s+/g, ' ').startsWith(sel));
+    if (el) return el;
+    await sleep(30);
+  }
+  console.log('MISSING TARGET', sel, now()); ev('missing', { sel }); return null;
+}
+function stagePoint(el, fx = null) {
+  const r = el.getBoundingClientRect(), framed = el.ownerDocument !== document;
+  let x = r.left + (fx === null ? Math.min(r.width * .5, 46) : r.width * fx), y = r.top + r.height * .55;
+  if (framed) { x = W.sx + x * W.scale; y = W.sy + y * W.scale; }
+  return [x, y];
+}
+async function aim(sel, fx) {
+  const el = await findTarget(sel); if (!el) return null;
+  const r = el.getBoundingClientRect(), vh = el.ownerDocument.defaultView.innerHeight;
+  if (r.bottom > vh - 10 || r.top < 0) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); await sleep(380); }
+  const [x, y] = stagePoint(el, fx); await glide(x, y); return el;
+}
+async function click(sel, fx) {
+  const el = await aim(sel, fx); if (!el) return;
+  await sleep(90); ripple(cur.x, cur.y); ev('click', { sel });
+  if (sel.startsWith('$')) el.dispatchEvent(new MouseEvent('click', { bubbles: true })); else el.click();
+}
+async function typeText(text, cps = 14) {
+  const inp = await findTarget('$tw-dialog input', 2500); if (!inp) return;
+  const [x, y] = stagePoint(inp, .2); await glide(x, y); ripple(x, y); inp.focus(); inp.value = '';
+  for (const ch of text) { inp.value += ch; inp.dispatchEvent(new Event('input', { bubbles: true })); ev('key'); await sleep(1000 / cps); }
+}
+
+/* ---------- overlays (theme supplies the markup builders) ---------- */
+function headline(label, big) { T.headline(label, big); ev('headline', { label, big }); }
+function toast(title, sub, icon) { T.toast(title, sub, icon); ev('toast', { title }); }
+function floatText(txt, color, sel) {
+  const f = document.createElement('div'); f.className = 'float'; f.textContent = txt; f.style.left = (cur.x + 18) + 'px'; f.style.top = (cur.y - 30) + 'px';
+  T.floatStyle(f, color); $('#fx').appendChild(f); setTimeout(() => f.remove(), 1400); ev('float', { txt });
+}
+function setProgress(p) { T.progress(p); }
+function quest(i, state) { T.quest(i, state); if (state === 'done') ev('quest', { i }); }
+
+/* live stats read from the real game text */
+let lastStats = {};
+function readStats() {
+  const p = gdoc()?.querySelector('tw-passage'); if (!p) return;
+  const s = T.parseStats(p.innerText || ''); if (!s) return;
+  for (const k in s) if (s[k] !== lastStats[k]) { T.stat(k, s[k], lastStats[k]); }
+  lastStats = { ...lastStats, ...s };
+}
+
+/* score count-up from the real final screen */
+async function countScore(re) {
+  const p = gdoc()?.querySelector('tw-passage'); const m = p && (p.innerText.match(re));
+  const val = m ? +m[1] : 0; T.scoreShow(val); ev('score', { val });
+  const t0 = performance.now(), dur = 1500;
+  while (true) { const k = Math.min(1, (performance.now() - t0) / dur); T.scoreSet(Math.round(val * (1 - Math.pow(1 - k, 3)))); if (k >= 1) break; await sleep(30); }
+  ev('scoreDone');
+}
+
+let T;
+async function run(cfgName) {
+  await new Promise(r => { const s = document.createElement('script'); s.src = cfgName + '.js?' + Date.now(); s.onload = r; document.body.appendChild(s); });
+  T = window.THEME;
+  $('#theme-css').href = cfgName + '.css?' + Date.now();
+  await document.fonts.ready; await sleep(300);
+  T.build(); placeCursor(900, 600); $('#cursor').innerHTML = T.cursorSvg;
+  await sleep(400);
+  window.__ready = true;
+  await new Promise(r => (window.__go = r));
+  $('#sync').style.background = '#ff00ff'; W.t0 = performance.now(); window.__t0wall = Date.now(); setTimeout(() => { $('#sync').style.background = 'transparent'; }, 900);
+  setInterval(readStats, 120);
+  for (const [t, fn] of T.timeline) { await until(t); try { await fn(); } catch (e) { console.log('STEP ERR', t, e.message); ev('err', { t, msg: e.message }); } }
+  window.__done = true;
+}
+const params = new URLSearchParams(location.search);
+run(params.get('cfg') || 'sv1');
+</script>
+</body></html>
