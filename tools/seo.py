@@ -35,6 +35,9 @@ tags = ('\n<link rel="canonical" href="%s">'
         '\n<meta property="og:image:height" content="630">') % (
     url, html.escape(og_title, quote=True), desc, url, url)
 src = src[:m.end()] + tags + src[m.end():]
+# usage counter for sepafshar.com (no cookies, no IPs)
+assert '</head>' in src and 'sepafshar.com/assets/app.js' not in src
+src = src.replace('</head>', '<script src="https://sepafshar.com/assets/app.js" data-app="sericum-via-i" defer></script>\n</head>', 1)
 open(path, 'w', encoding='utf-8').write(src)
 
 open(os.path.join(site, 'robots.txt'), 'w').write('User-agent: *\nAllow: /\n\nSitemap: %ssitemap.xml\n' % url)
