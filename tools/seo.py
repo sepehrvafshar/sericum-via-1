@@ -38,6 +38,7 @@ src = src[:m.end()] + tags + src[m.end():]
 # usage counter for sepafshar.com (no cookies, no IPs)
 assert '</head>' in src and 'sepafshar.com/assets/app.js' not in src
 src = src.replace('</head>', '<script src="https://sepafshar.com/assets/app.js" data-app="sericum-via-i" defer></script>\n</head>', 1)
+src = src.replace('</head>', '<script>/* two clear moments for the anonymous counter on sepafshar.com; nothing if it did not load */(function(){var m={},n={"Start the journey!":"started","Check your score":"finished","Check your scores":"finished","Check your score :)":"finished"};document.addEventListener("click",function(e){var l=e.target.closest&&e.target.closest("tw-link");var k=l&&(n[l.getAttribute("passage-name")]||n[l.textContent.trim()]);if(!k||m[k])return;m[k]=1;try{window.SVA_APP&&window.SVA_APP.event(k)}catch(x){}},true);})();</script>\n' + '</head>', 1)   # moments: Start the journey! and Check your score
 open(path, 'w', encoding='utf-8').write(src)
 
 open(os.path.join(site, 'robots.txt'), 'w').write('User-agent: *\nAllow: /\n\nSitemap: %ssitemap.xml\n' % url)
